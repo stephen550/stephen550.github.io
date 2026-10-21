@@ -618,7 +618,7 @@ const pagePay = () => `<div class="cols"><div class="left">${soon('Payroll & com
 const pageLook = () => `<div class="cols"><div class="left">${soon('🔍 Look up', 'Type a customer, invoice, job or estimate number and see balance, open estimates, last visit and reviews on one card.', 'A search endpoint on the read-only database role. Planned for the production build.')}</div>${right()}</div>`;
 
 // Today (same-day) and Finance (AR + unsent) live in today.js. Old #ar / #un links open Finance.
-const PAGES = {today:pageToday, ov:pageOv, est:pageEst, mk:pageMk, fin:pageFin, act:pageAct, pay:pagePay, fl:pageFl, war:pageWar, look:pageLook};
+const PAGES = {today:pageToday, ov:pageOvOps, est:pageEst, mk:pageMk, fin:pageFinV4, act:pageAct, pay:pagePay, fl:pageFl, war:pageWar, look:pageLook};
 const PAGE_ALIAS = {ar:'fin', un:'fin'};
 const cfLegend = () => `<div class="cflegend" title="Green 100% = ties exactly to the source of record (ST report or QBO closed month). Yellow 89-99% = straight from the source but not tied out yet, or a small known gap. Red under 89% = estimate, forecast, proxy, partial month or late feed."><b>Data confidence %:</b><span><i style="background:${C.green}"></i>100% ties exactly</span><span><i style="background:${C.amber}"></i>89–99% minor gaps</span><span><i style="background:${C.red}"></i>under 89% estimate / partial / late</span><em>Tap a % chip for the reason.</em></div>`;
 function banner() {
