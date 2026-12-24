@@ -509,11 +509,14 @@ function pageAct() {
     : `<button class="pb pb-add" data-pa="open-add">＋ Add a priority</button>`;
   const old = (S.actions || []).slice(0, 25);
   return `<div class="cols"><div class="left">
-   <div class="chart"><h3>My priorities</h3><div class="cs">Top ${vis} only. Use ▲ ▼ to reorder; moving a backlog item up past #${vis} brings it onto this list. ${needOk.length ? `<b style="color:${C.red}">${needOk.length} need your OK.</b>` : ''} Saved for everyone right away · ${L('FACT')} list updated ${esc(ct(P.as_of))}</div>
+   <div class="chart" style="border-left:4px solid var(--navy);margin-bottom:12px"><h3>Executive Priorities Moved to Praxis Tab</h3><div class="cs">Daily operational priorities are now tracked in plain English by Position Description (PD) on the <a href="#praxis" data-go="praxis"><b>🎯 Praxis</b></a> tab. Raw bot-to-bot operational telemetry is folded into the Bot Ops / Admin drawer below.</div></div>
+   <details class="fold"><summary>🤖 Bot Ops / Admin Log (${open.length} technical items${needOk.length ? ' · ' + needOk.length + ' flagged' : ''})</summary>
+   <div class="chart" style="margin-top:8px"><h3>Bot Ops Queue</h3><div class="cs">Top ${vis} only. Use ▲ ▼ to reorder; moving a backlog item up past #${vis} brings it onto this list. ${needOk.length ? `<b style="color:${C.red}">${needOk.length} need your OK.</b>` : ''} Saved for everyone right away · ${L('FACT')} list updated ${esc(ct(P.as_of))}</div>
     <div id="pmsg" class="pmsg"></div>
     ${top.map((r, i) => prioCard(r, i, open.length)).join('') || '<div class="cs">Nothing on the list.</div>'}
     ${addForm}
    </div>
+   </details>
    <details class="fold"><summary>Backlog (${back.length})</summary><div class="cs">Build projects and later items, in order. Move one up to promote it.</div>
     ${back.map((r, i) => prioCard(r, i + vis, open.length, 1)).join('')}</details>
    <details class="fold"><summary>Done or dropped recently (${(P.closed || []).length})</summary>
@@ -550,6 +553,7 @@ document.addEventListener('submit', e => {
 });
 
 // ---------- Marketing & reviews
+const mkLatest = r => { const v = Number(r.latest_value), u = r.latest_unit || ''; return /^(\$|USD)/.test(u) ? usd(v) + ' ' + u.replace(/^(\$ ?|USD ?)/, '') : u.startsWith('%') ? v + u : v.toLocaleString() + ' ' + u; };
 function pageMk() {
   const d = D(), rv = d.rv, lc = d.lcall, ma = S.mkt_actions_sum, rvGoal = kpi(17) || 4.7;
   const csrRate = d.lc ? d.lc.booked / d.lc.lead_calls : null;
@@ -570,7 +574,7 @@ function pageMk() {
   const cp = table([{h:'Campaign', f:r => esc(r.campaign)}, {h:'Calls', n:1, f:r => r.calls}, {h:'Booked', n:1, f:r => r.booked}, {h:'Revenue', n:1, hs:1, f:r => usd(r.rev)}], S.camp_top);
   const cs = table([{h:'CSR', f:r => esc(r.csr)}, {h:'Lead calls', n:1, f:r => r.lead_calls}, {h:'Booked', n:1, f:r => r.inbound_booked}, {h:'Rate', n:1, f:r => r.lead_calls ? pct(r.booking_rate) : '–'}], S.csr_month.filter(r => r.calls_taken > 0));
   const sa = table([{h:'When', f:r => md((r.date_completed || r.date_created).slice(0, 10))}, {h:'What', f:r => `${esc(r.description || r.action_type)}<div class="mini">${esc(r.action_type || '')} · ${esc(r.agent_id || '')}</div>`}, {h:'Status', f:r => esc(r.status || '')}], S.mkt_actions.slice(0, 10));
-  const sl = table([{h:'Metric', f:r => esc(r.metric)}, {h:'Status', f:r => `<span class="pill" style="background:${r.status === 'wired' ? C.green : r.status === 'placeholder' ? C.amber : C.gray}">${esc(r.status)}</span>`}, {h:'Source', hs:1, f:r => `<span class="mini">${esc(r.source)}</span>`}], S.mkt_slots);
+  const sl = table([{h:'Metric', f:r => esc(r.metric)}, {h:'Status', f:r => `<span class="pill" style="background:${r.status === 'wired' ? C.green : r.status === 'placeholder' ? C.amber : C.gray}">${esc(r.status)}</span>`}, {h:'Latest', f:r => r.latest_value == null ? '<span class="mini">–</span>' : `${esc(mkLatest(r))}<br><span class="mini">${L(r.latest_label)} · ${esc(r.latest_period || ('wk of ' + md(r.latest_period_start)))} · as of ${esc(md(r.latest_as_of))}</span>`}, {h:'Source', hs:1, f:r => `<span class="mini">${esc(r.source)}</span>`}], S.mkt_slots);
   const cm0 = S.camp_top[0];
   return `<div class="cols"><div class="left"><div class="grid g3">${tiles.join('')}</div>${mobLook()}
    <div class="charts two">
@@ -602,7 +606,7 @@ function pageFl() {
   const c1 = barChart({labels:d.fm.map(r => mon(r.month)), vals:d.fm.map(r => r.fuel_usd), colors:d.fm.map(() => C.teal)});
   const tt = table([{h:'Truck / card', f:r => esc(r.label)}, {h:'Fills', n:1, f:r => r.fills}, {h:'Gallons', n:1, f:r => Math.round(r.gallons)}, {h:'Spend', n:1, f:r => usd(r.usd)}], S.fuel_truck);
   const fl = table([{h:'When', f:r => md(r.tran_ts_local)}, {h:'Card', f:r => esc(r.label)}, {h:'Where', hs:1, f:r => `<span class="mini">${esc(r.merchant_name)} · ${esc(r.merchant_city)}, ${esc(r.merchant_state)}</span>`}, {h:'$', n:1, f:r => usd(r.amount)}, {h:'Flag', f:r => `<span class="mini">${esc(r.flags.join(', '))}</span>`}], S.fuel_flags, 'No flagged purchases.');
-  return `<div class="cols"><div class="left"><div class="grid">${tiles.join('')}</div>${mobLook()}
+  return `<div class="cols"><div class="left">${typeof fleetUploadCard === 'function' ? fleetUploadCard() : ''}<div class="grid">${tiles.join('')}</div>${mobLook()}
    ${chartBox('Purchases to check', `Last 45 days · ${L('FACT')} · weekend/after-hours alone are not shown`, fl)}
    <div class="charts two">
     ${chartBox('Fuel spend by month', `Complete months · ${L('FACT')} fuel card · data through ${esc(md(lf.through_date || lf.month))}`, c1)}
@@ -618,7 +622,7 @@ const pagePay = () => `<div class="cols"><div class="left">${soon('Payroll & com
 const pageLook = () => `<div class="cols"><div class="left">${soon('🔍 Look up', 'Type a customer, invoice, job or estimate number and see balance, open estimates, last visit and reviews on one card.', 'A search endpoint on the read-only database role. Planned for the production build.')}</div>${right()}</div>`;
 
 // Today (same-day) and Finance (AR + unsent) live in today.js. Old #ar / #un links open Finance.
-const PAGES = {today:pageToday, ov:pageOvOps, est:pageEst, mk:pageMk, fin:pageFinV4, act:pageAct, pay:pagePay, fl:pageFl, war:pageWar, look:pageLook};
+const PAGES = {praxis:pagePraxis, today:pageToday, ov:pageOvOps, est:pageEst, mk:pageMk, fin:pageFinV4, act:pageAct, pay:pagePay, fl:pageFl, war:pageWar, look:pageLook};
 const PAGE_ALIAS = {ar:'fin', un:'fin'};
 const cfLegend = () => `<div class="cflegend" title="Green 100% = ties exactly to the source of record (ST report or QBO closed month). Yellow 89-99% = straight from the source but not tied out yet, or a small known gap. Red under 89% = estimate, forecast, proxy, partial month or late feed."><b>Data confidence %:</b><span><i style="background:${C.green}"></i>100% ties exactly</span><span><i style="background:${C.amber}"></i>89–99% minor gaps</span><span><i style="background:${C.red}"></i>under 89% estimate / partial / late</span><em>Tap a % chip for the reason.</em></div>`;
 function banner() {
@@ -708,7 +712,8 @@ function showLogin(msg) {
 }
 async function load() {
   try {
-    S = await API.snapshot(); render();
+    const [snap, px] = await Promise.all([API.snapshot(), CFG ? rpc('praxis_snapshot').catch(() => null) : Promise.resolve(null)]);
+    S = snap; window.PRAXIS_DATA = px; render();
   } catch (e) {
     const live = document.getElementById('live'); live.textContent = 'OFFLINE'; live.classList.add('stale');
     if (!S && !document.body.classList.contains('signedout')) document.querySelector('main').innerHTML = `<div class="err">Could not load data (${esc(e.message)}). It will retry in 5 minutes.</div>`;
@@ -727,7 +732,7 @@ async function start() {
 }
 function go(p) {
   p = PAGE_ALIAS[p] || p;
-  if (!PAGES[p]) p = 'today';
+  if (!PAGES[p]) p = 'praxis';
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.p === p));
   document.querySelectorAll('.page').forEach(x => x.classList.toggle('on', x.id === 'p-' + p));
   history.replaceState(null, '', '#' + p); window.scrollTo(0, 0);
@@ -740,6 +745,6 @@ document.addEventListener('click', e => {
 });
 document.getElementById('tabs').addEventListener('click', e => { const b = e.target.closest('button.tab'); if (b) go(b.dataset.p); });
 document.querySelector('main').addEventListener('click', e => { if (e.target.closest('button.cf')) return; const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); go(a.dataset.go); } });
-go(location.hash.slice(1) || 'today');
+go(location.hash.slice(1) || 'praxis');
 start(); setInterval(() => { if (S) load(); }, 5 * 60e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S && Date.now() - new Date(S.generated_at) > 5 * 60e3) load(); });
