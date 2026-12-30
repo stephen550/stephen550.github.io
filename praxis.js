@@ -1,81 +1,161 @@
 'use strict';
-// praxis.js (2026-12-24): Praxis S-10 Executive Scorecard + Fleet / P-Card CSV Uploader.
+// praxis.js (2026-12-29): Praxis Management page = this week's recommendations, all 16 KPIs vs Praxis target, per-manager initiatives.
 // MANDATORY RULE: POSITIONAL ONLY — NO HUMAN NAMES ANYWHERE. Accountability is by Position Description (PD).
+// All content below is rendered from the protected praxis_snapshot RPC after sign-in; nothing is stored in this file.
 window.PRAXIS_DATA = null;
+window.PRAXIS_ERROR = null;
 
-const ROLE_LABELS = {
-  executive: 'Owner / Executive',
-  contact_center_mgr: 'Contact Center Manager',
-  service_mgr: 'Service Manager',
-  ops_mgr: 'Operations / Install Manager',
-  tech: 'Field Technician',
-};
+const PX_POSITIONS = ['Contact Center Manager', 'Service Manager', 'Operations / Install Manager', 'Operations Support', 'Owner / Executive'];
+const PX_COLOR_LABEL = {green: 'Meets Praxis target', amber: 'Below Praxis target', red: 'Praxis score 1–3', gray: 'Not scored'};
 
-function pxCard(k) {
-  const bCls = k.bucket === 'fix_now' ? 'r' : (k.bucket === 'pat_on_back' ? 'g' : 'y');
-  const scoreBadge = k.score_10 != null
-    ? '<span class="px-score ' + bCls + '">Score ' + k.score_10 + '/10' + (k.month_goal_score ? ' · Goal ' + k.month_goal_score + '/10' : '') + '</span>'
-    : '<span class="px-score n">' + esc(k.bucket === 'work_on' ? 'Watch / Proxy' : 'Live') + '</span>';
+function pxStripN(v) { return String(v ?? '').replace(/\s*\(n=\d+\)/g, '').trim(); }
+function pxDate(d) {
+  if (!d) return '–';
+  const x = new Date(String(d).length === 10 ? d + 'T12:00:00-06:00' : d);
+  return x.toLocaleDateString('en-US', {timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'});
+}
+function pxTime(ts) {
+  if (!ts) return '–';
+  return new Date(ts).toLocaleString('en-US', {timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) + ' CT';
+}
+function pxCount(n, d, unit) {
+  if (n === null || n === undefined || d === null || d === undefined) return '';
+  return n + ' of ' + d + (unit ? ' ' + unit : '');
+}
+
+function pxRecCard(r, i) {
+  const cites = (r.citations || []).map(c => '<li><b>' + esc(c.title) + ':</b> ' + esc(c.cite) + '</li>').join('');
+  return '<article class="pm-rec">' +
+    '<div class="pm-rec-n">' + (i + 1) + '</div>' +
+    '<div class="pm-rec-b">' +
+      '<p class="pm-action">' + esc(r.action) + '</p>' +
+      '<dl class="pm-kv">' +
+        '<div><dt>Owner</dt><dd>' + esc(r.owner) + (r.owner_status === 'proposed' ? ' <span class="pm-prop">owner proposed</span>' : '') + '</dd></div>' +
+        '<div><dt>KPI it moves</dt><dd>' + esc(r.kpi) + '</dd></div>' +
+        '<div><dt>Current vs target</dt><dd>' + esc(r.current) + '<br><span class="pm-target">Target: ' + esc(r.target) + '</span>' + (r.window ? '<br><span class="pm-win">Window: ' + esc(r.window) + '</span>' : '') + '</dd></div>' +
+      '</dl>' +
+      '<div class="pm-cites"><div class="pm-clab">Praxis program source</div><ul>' + cites + '</ul>' +
+        (r.call_citation ? '<div class="pm-call">Coaching call: ' + esc(r.call_citation) + '</div>' : '') + '</div>' +
+    '</div></article>';
+}
+
+function pxDetail(k, d) {
   const courses = (Array.isArray(k.course_refs) ? k.course_refs : []).map(c =>
-    '<span class="px-course" title="Praxis S-10 TalentLMS Module">🎓 Course ' + esc(c.id) + ' · ' + esc(c.title) + '</span>'
-  ).join('');
-  return '<div class="px-card ' + bCls + '">' +
-    '<div class="px-top">' +
-      '<span class="px-pillar">' + esc(k.pillar) + '</span>' +
-      '<span class="px-pd">PD: ' + esc(k.owner_pd) + '</span>' +
-    '</div>' +
-    '<div class="px-head">' +
-      '<div><h3>' + esc(k.kpi_name) + '</h3><div class="px-q">' + esc(k.plain_question) + '</div></div>' +
-      scoreBadge +
-    '</div>' +
-    '<div class="px-nums">' +
-      '<div><span>7-Day</span><b>' + esc(k.val_7d || '–') + '</b></div>' +
-      '<div><span>30-Day</span><b>' + esc(k.val_30d || '–') + '</b></div>' +
-      '<div><span>This Month Goal</span><b>' + esc(k.month_goal_label || 'Track trend') + '</b></div>' +
-      '<div><span>Praxis 10/10</span><b>' + esc(k.praxis_goal_label || '–') + '</b></div>' +
-    '</div>' +
-    '<div class="px-sum">' + esc(k.plain_summary) + '</div>' +
-    (courses ? '<div class="px-courses"><div class="px-clab">Praxis Module to Review / Assign:</div>' + courses + '</div>' : '') +
-  '</div>';
+    '<span class="px-course">Course ' + esc(c.id) + ' · ' + esc(c.title) + '</span>').join('');
+  const counts = d ? [pxCount(d.num_7d, d.den_7d) ? '7-day: ' + pxCount(d.num_7d, d.den_7d) : '', pxCount(d.num_30d, d.den_30d) ? '30-day: ' + pxCount(d.num_30d, d.den_30d) : ''].filter(Boolean).join(' · ') : '';
+  const coh = d && d.counts && d.counts.cohort_90d ? d.counts.cohort_90d : null;
+  return '<details class="pm-det"><summary>Detail</summary><div class="pm-det-b">' +
+    (k.plain_question ? '<div>' + esc(k.plain_question) + '</div>' : '') +
+    (counts ? '<div>Counts — ' + esc(counts) + '</div>' : '') +
+    (d && d.judged_window ? '<div>Judged on: ' + esc(d.judged_window) + '</div>' : '') +
+    (coh ? '<div>90-day cohort: ' + esc(coh.sold) + ' of ' + esc(coh.opps) + ' opportunities sold' + (coh.rev_per_opp != null ? ', $' + Math.round(coh.rev_per_opp) + ' replacement revenue per opportunity' : '') + '</div>' : '') +
+    (d && d.selling_tech ? '<div>' + esc(d.selling_tech.note) + '</div>' : '') +
+    (d && d.proxy && d.proxy_label ? '<div>Proxy: ' + esc(d.proxy_label) + '</div>' : '') +
+    '<div>Sheet status (vs This Month\'s Goal): ' + esc(k.status_label || '–') + (k.month_goal_label ? ' · This Month\'s Goal: ' + esc(k.month_goal_label) : '') + '</div>' +
+    (k.plain_summary ? '<div>' + esc(pxStripN(k.plain_summary)) + '</div>' : '') +
+    (courses ? '<div class="px-courses"><div class="px-clab">Praxis module to review:</div>' + courses + '</div>' : '') +
+  '</div></details>';
+}
+
+function pxKpiRows(pd) {
+  const det = {};
+  (pd.kpi_detail || []).forEach(d => { det[d.kpi_key] = d; });
+  return pd.kpis.map(k => {
+    const d = det[k.kpi_key] || null;
+    const color = d ? d.color : 'gray';
+    const reason = d ? d.color_reason : 'no detail';
+    const statusTxt = color === 'gray' ? 'Gray · ' + reason : PX_COLOR_LABEL[color] + (k.score_10 != null ? ' · ' + k.score_10 + '/10' : '');
+    const wk = d && d.weekly_target_label ? '<div class="pm-weekly">' + esc(d.weekly_target_label) + (d.weekly_compare ? '<br>' + esc(d.weekly_compare) : '') + '</div>' : '';
+    const proxy = d && d.proxy ? ' <span class="pm-proxy">proxy</span>' : '';
+    return {k, d, color, statusTxt, wk, proxy};
+  });
+}
+
+function pxKpis(pd) {
+  const rows = pxKpiRows(pd);
+  const table = '<div class="pm-tablewrap"><table class="pm-table"><thead><tr>' +
+    '<th>KPI</th><th>Owner position</th><th>Current (7-day)</th><th>30-day</th><th>Praxis target</th><th>Status vs Praxis target</th><th>Trend</th></tr></thead><tbody>' +
+    rows.map(r => '<tr class="pm-' + r.color + '">' +
+      '<td><b>' + esc(r.k.kpi_name) + '</b>' + r.proxy + pxDetail(r.k, r.d) + '</td>' +
+      '<td>' + esc(r.k.owner_pd) + '</td>' +
+      '<td class="pm-v">' + esc(pxStripN(r.k.val_7d) || '–') + '</td>' +
+      '<td class="pm-v">' + esc(pxStripN(r.k.val_30d) || '–') + '</td>' +
+      '<td>' + esc(r.k.praxis_goal_label || '–') + (r.k.month_goal_label ? '<div class="pm-month">This month\'s goal: ' + esc(r.k.month_goal_label) + '</div>' : '') + r.wk + '</td>' +
+      '<td><span class="pm-pill pm-' + r.color + '">' + esc(r.statusTxt) + '</span></td>' +
+      '<td>' + esc(r.k.trend || '–') + '</td></tr>').join('') +
+    '</tbody></table></div>';
+  const cards = '<div class="pm-cards">' + rows.map(r => '<div class="pm-kcard pm-' + r.color + '">' +
+      '<div class="pm-khead"><b>' + esc(r.k.kpi_name) + '</b>' + r.proxy + '<span class="pm-pill pm-' + r.color + '">' + esc(r.statusTxt) + '</span></div>' +
+      '<div class="pm-kpd">' + esc(r.k.owner_pd) + '</div>' +
+      '<div class="pm-knums"><div><span>7-day</span><b>' + esc(pxStripN(r.k.val_7d) || '–') + '</b></div><div><span>30-day</span><b>' + esc(pxStripN(r.k.val_30d) || '–') + '</b></div><div><span>Trend</span><b>' + esc(r.k.trend || '–') + '</b></div></div>' +
+      '<div class="pm-ktarget">Praxis target: ' + esc(r.k.praxis_goal_label || '–') + (r.k.month_goal_label ? '<div class="pm-month">This month\'s goal: ' + esc(r.k.month_goal_label) + '</div>' : '') + r.wk + '</div>' +
+      pxDetail(r.k, r.d) + '</div>').join('') + '</div>';
+  return table + cards;
+}
+
+function pxBaseline(m) {
+  const b = m && m.baseline_note;
+  if (!b) return '';
+  return '<details class="pm-det pm-base"><summary>Background baseline (labeled by definition)</summary><div class="pm-det-b"><div>' + esc(b.label) + '</div><ul>' +
+    (b.items || []).map(x => '<li><b>' + esc(x.label) + ':</b> ' + esc(x.value) + ' <span class="pm-win">(' + esc(x.definition) + ')</span></li>').join('') +
+    '</ul><div class="pm-win">Source: ' + esc(b.source || '') + '</div></div></details>';
+}
+
+function pxInitiatives(pd) {
+  const inits = (pd.initiatives || []).slice();
+  const today = new Date().toLocaleDateString('en-CA', {timeZone: TZ});
+  const overdue = i => i.completion_date && i.completion_date < today && i.status !== 'done';
+  const groups = PX_POSITIONS.concat(inits.map(i => i.owner_pd).filter(p => !PX_POSITIONS.includes(p)).filter((p, i, a) => a.indexOf(p) === i));
+  const kpiName = key => ((pd.kpis || []).find(k => k.kpi_key === key) || {}).kpi_name || key;
+  return groups.map(pos => {
+    const list = inits.filter(i => i.owner_pd === pos).sort((a, b) => (overdue(b) ? 1 : 0) - (overdue(a) ? 1 : 0) || String(a.completion_date || '9999').localeCompare(String(b.completion_date || '9999')));
+    return '<div class="pm-igroup"><h3>' + esc(pos) + '</h3>' + (list.length ? list.map(i =>
+      '<div class="pm-init' + (overdue(i) ? ' pm-overdue' : '') + '">' +
+        '<div class="pm-ititle">' + esc(i.title) + '</div>' +
+        '<div class="pm-imeta">' +
+          '<span>Owner: ' + esc(i.owner_pd) + (i.owner_status === 'proposed' ? ' <span class="pm-prop">proposed</span>' : '') + '</span>' +
+          '<span>Status: ' + esc(i.status) + (overdue(i) ? ' · overdue' : '') + '</span>' +
+          '<span>Completion: ' + esc(i.completion_date ? pxDate(i.completion_date) : 'not set') + ' <span class="' + (i.date_status === 'agreed' ? 'pm-agreed' : 'pm-prop') + '">' + esc(i.date_status === 'agreed' ? 'agreed' : 'proposed') + '</span></span>' +
+          (i.kpi_keys && i.kpi_keys.length ? '<span>KPI: ' + esc(i.kpi_keys.map(kpiName).join('; ')) + '</span>' : '') +
+        '</div>' +
+        (i.completion_note ? '<div class="pm-win">' + esc(i.completion_note) + '</div>' : '') +
+        (i.source_citation ? '<div class="pm-win">Source: ' + esc(i.source_citation) + '</div>' : '') +
+      '</div>').join('') : '<div class="cs">No initiatives yet.</div>') + '</div>';
+  }).join('');
 }
 
 function pagePraxis() {
   const pd = window.PRAXIS_DATA;
-  if (!pd || !Array.isArray(pd.kpis) || !pd.kpis.length) {
-    return '<div class="card"><h2>🎯 Praxis S-10 Executive Scorecard</h2><div class="cs">Loading daily Praxis KPIs from Supabase…</div></div>';
+  if (window.PRAXIS_ERROR) {
+    return '<div class="card"><h2>Praxis Management</h2><div class="err">Praxis data could not be loaded (' + esc(window.PRAXIS_ERROR) + '). It will retry in 5 minutes.</div></div>';
   }
-  const roleName = ROLE_LABELS[pd.role] || pd.role || 'Owner / Executive';
-  const fix = pd.kpis.filter(k => k.bucket === 'fix_now');
-  const work = pd.kpis.filter(k => k.bucket === 'work_on');
-  const pat = pd.kpis.filter(k => k.bucket === 'pat_on_back');
-  const top3 = fix.slice(0, 3);
-  const restFix = fix.slice(3);
+  if (!pd || !Array.isArray(pd.kpis) || !pd.kpis.length) {
+    return '<div class="card"><h2>Praxis Management</h2><div class="cs">Loading Praxis management data…</div></div>';
+  }
+  const m = pd.management || null;
+  const recs = m && Array.isArray(m.recommendations) ? m.recommendations : [];
+  const stale = m && (m.status === 'stale' || (m.as_of_date && pd.as_of && String(m.as_of_date) !== String(pd.as_of)));
+  return '<div class="px-wrap pm-wrap">' +
+    '<div class="px-hero pm-hero"><div><h2>Praxis Management <span class="pm-conf">Confidential</span></h2>' +
+      '<p>Data as of <b>' + esc(pxDate(pd.as_of)) + '</b> · KPI refresh ' + esc(pxTime(pd.refreshed_at)) +
+      ' · Recommendations ' + (m ? esc(pxTime(m.generated_at)) : 'not generated yet') + '</p>' +
+      '<p class="pm-sub">What to manage this week, according to the Praxis program. Accountability by position. Suggestions only: nothing here is sent or changed in ServiceTitan.</p></div></div>' +
 
-  return '<div class="px-wrap">' +
-    '<div class="px-hero">' +
-      '<div><h2>🎯 Praxis S-10 Daily Management Scorecard</h2>' +
-      '<p>Systems &amp; processes only · Accountability by Position Description (PD) · As of <b>' + esc(pd.as_of || 'today') + '</b> · Refreshed ' + esc(ct(pd.refreshed_at)) + '</p></div>' +
-      '<div class="px-meta"><span class="px-role">' + esc(roleName) + '</span>' +
-      '<span class="px-cnt r">' + fix.length + ' Fix Now</span>' +
-      '<span class="px-cnt y">' + work.length + ' Work On</span>' +
-      '<span class="px-cnt g">' + pat.length + ' Pat on Back</span></div>' +
-    '</div>' +
+    '<section class="pm-sec" id="pm-recs"><h2 class="pm-h">1. This week\'s Praxis management recommendations</h2>' +
+      (stale ? '<div class="banner warn">⚠ These recommendations are from an earlier run (' + esc(pxTime(m.generated_at)) + ')' + (m.stale_reason ? ': ' + esc(m.stale_reason) : '') + '. They were kept because today\'s check did not pass.</div>' : '') +
+      (recs.length ? '<div class="pm-recs">' + recs.map(pxRecCard).join('') + '</div>' : '<div class="cs">No recommendations published yet.</div>') +
+    '</section>' +
 
-    '<div class="px-bucket">' +
-      '<div class="px-bhead r"><h2>🔴 Fix This Now</h2><span>Top ' + top3.length + ' immediate process leaks (more than 1 notch below This Month\'s Stepping-Stone Goal)</span></div>' +
-      '<div class="px-grid">' + top3.map(pxCard).join('') + '</div>' +
-      (restFix.length ? '<details class="fold px-more"><summary>Show remaining ' + restFix.length + ' Fix-Now KPIs</summary><div class="px-grid" style="margin-top:10px">' + restFix.map(pxCard).join('') + '</div></details>' : '') +
-    '</div>' +
+    '<section class="pm-sec" id="pm-kpis"><h2 class="pm-h">2. All ' + pd.kpis.length + ' KPIs <span class="pm-vs">colors vs Praxis target</span></h2>' +
+      '<div class="pm-legend"><span class="pm-pill pm-green">Green = meets the Praxis target (10/10)</span><span class="pm-pill pm-amber">Amber = below target, score 4–9</span><span class="pm-pill pm-red">Red = score 1–3</span><span class="pm-pill pm-gray">Gray = proxy, missing or no Praxis scale</span></div>' +
+      '<div class="cs">The team scorecard colors judge against This Month\'s Goal instead, so a KPI can be green there and amber here. Open Detail to see the sheet status.</div>' +
+      pxKpis(pd) + pxBaseline(m) +
+    '</section>' +
 
-    '<div class="px-bucket">' +
-      '<div class="px-bhead y"><h2>🟡 Work On This</h2><span>One notch from goal, active proxies, and trend metrics</span></div>' +
-      '<div class="px-grid">' + work.map(pxCard).join('') + '</div>' +
-    '</div>' +
-
-    '<div class="px-bucket">' +
-      '<div class="px-bhead g"><h2>🟢 Pat the Team on the Back</h2><span>At or above Praxis goal — recognize the Position Descriptions &amp; Crews hitting 10/10</span></div>' +
-      '<div class="px-grid">' + (pat.length ? pat.map(pxCard).join('') : '<div class="cs">No KPIs at Green yet — push one Work-On metric over the line this week.</div>') + '</div>' +
-    '</div>' +
+    '<section class="pm-sec" id="pm-init"><h2 class="pm-h">3. Per-manager initiatives with completion dates</h2>' +
+      '<div class="cs">Dates not yet agreed with the manager are labeled <span class="pm-prop">proposed</span>. Overdue items sort first.</div>' +
+      pxInitiatives(pd) +
+    '</section>' +
   '</div>';
 }
 

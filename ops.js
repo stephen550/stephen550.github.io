@@ -107,7 +107,7 @@ function pageFinV4() {
   const r = right(), strip = h => h.replace('<div class="cols"><div class="left">', '').replace(`</div>${r}</div>`, '');
   return `<div class="cols"><div class="left">${section('Profit & financial trends', 'P&L / EBITDA from QuickBooks Online (closed months = F; later months are CFO Desk ESTIMATES until the books close). Revenue trends from ServiceTitan.')}
    ${strip(pageOv())}
-   ${section('Bank feed', 'Live bank data (Plaid). Monthly bank in/out history comes from the CFO Desk 13-week cash file.')}${finBank()}
+   ${section('Bank feed', 'Live bank data (Plaid). Monthly bank in/out history comes from the CFO Desk 13-week cash file.')}${typeof cashFloorCard === 'function' ? cashFloorCard() : ''}${finBank()}
    ${section('Collections / AR', 'Money customers owe us, oldest first.')}${strip(pageAR())}
    ${section('Unsent invoices', 'Finished jobs with a balance that have not been emailed.')}${strip(pageUnsent())}</div>${r}</div>`;
 }

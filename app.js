@@ -376,7 +376,7 @@ function pageEst() {
   const c2 = barChart({labels:bw.map(r => md(r.week)), vals:bw.map(r => r.booked), colors:bw.map(() => C.teal), fmt:v => String(Math.round(v))});
   const ts = table([{h:'Technician', f:r => esc(r.technician)}, {h:'Sold', n:1, f:r => usd(r.total_sales)}, {h:'Close', n:1, f:r => r.close_rate != null ? `<b style="color:${r.close_rate >= crGoal ? C.green : C.red}">${pct(r.close_rate)}</b>` : '–'}, {h:'Opps', n:1, hs:1, f:r => r.sales_opportunities}, {h:'Avg sale', n:1, f:r => usd(r.closed_avg_sale)}], S.tech_sales);
   const fu = table([{h:'Estimate', f:r => `${esc(r.name)}<div class="mini">${esc(r.business_unit || '')}</div>`}, {h:'Amount', n:1, f:r => `<b>${usd(r.subtotal)}</b>`}, {h:'Age', n:1, f:r => r.age + ' d'}, {h:'Sold by', f:r => esc(r.sold_by)}], S.est_follow);
-  return `<div class="cols"><div class="left"><div class="grid g3">${tiles.join('')}</div>${mobLook()}
+  return `<div class="cols"><div class="left">${weeklySalesCard()}<div class="grid g3">${tiles.join('')}</div>${mobLook()}
    <div class="charts two">
     ${chartBox('Technician sales, last 30 days', `Close rate vs goal ${pct(crGoal)} · ${L('FACT')} ST 325`, ts)}
     ${chartBox('Biggest estimates to follow up', `Open 3–30 days, biggest first · ${L('FACT')}`, fu)}
@@ -508,7 +508,7 @@ function pageAct() {
      <div class="paddrow"><button type="submit" class="pb pb-save">Add to my list</button><button type="button" class="pb" data-pa="cancel-add">Cancel</button></div></form>`
     : `<button class="pb pb-add" data-pa="open-add">＋ Add a priority</button>`;
   const old = (S.actions || []).slice(0, 25);
-  return `<div class="cols"><div class="left">
+  return `<div class="cols"><div class="left">${taskFilters()}
    <div class="chart" style="border-left:4px solid var(--navy);margin-bottom:12px"><h3>Executive Priorities Moved to Praxis Tab</h3><div class="cs">Daily operational priorities are now tracked in plain English by Position Description (PD) on the <a href="#praxis" data-go="praxis"><b>🎯 Praxis</b></a> tab. Raw bot-to-bot operational telemetry is folded into the Bot Ops / Admin drawer below.</div></div>
    <details class="fold"><summary>🤖 Bot Ops / Admin Log (${open.length} technical items${needOk.length ? ' · ' + needOk.length + ' flagged' : ''})</summary>
    <div class="chart" style="margin-top:8px"><h3>Bot Ops Queue</h3><div class="cs">Top ${vis} only. Use ▲ ▼ to reorder; moving a backlog item up past #${vis} brings it onto this list. ${needOk.length ? `<b style="color:${C.red}">${needOk.length} need your OK.</b>` : ''} Saved for everyone right away · ${L('FACT')} list updated ${esc(ct(P.as_of))}</div>
@@ -622,12 +622,60 @@ const pagePay = () => `<div class="cols"><div class="left">${soon('Payroll & com
 const pageLook = () => `<div class="cols"><div class="left">${soon('🔍 Look up', 'Type a customer, invoice, job or estimate number and see balance, open estimates, last visit and reviews on one card.', 'A search endpoint on the read-only database role. Planned for the production build.')}</div>${right()}</div>`;
 
 // Today (same-day) and Finance (AR + unsent) live in today.js. Old #ar / #un links open Finance.
-const PAGES = {praxis:pagePraxis, today:pageToday, ov:pageOvOps, est:pageEst, mk:pageMk, fin:pageFinV4, act:pageAct, pay:pagePay, fl:pageFl, war:pageWar, look:pageLook};
+
+// ---------- 2026-12-29 migrated Workspace pieces ----------
+function owItem(kind) { const o = window.OWNER_DATA; return o && Array.isArray(o.items) ? ((o.items.find(x => x.kind === kind) || {}).content || null) : null; }
+function weeklySalesCard() {
+  const w = owItem('weekly_sales');
+  if (!w) return '';
+  const rows = w.weekly || [];
+  const met = rows.filter(r => r.wtd >= r.goal_n).length;
+  const t = table([{h:'Weekly target', f:r => `<b>${esc(r.target)}</b>`}, {h:'Goal', f:r => esc(r.goal)}, {h:'Sold this week', n:1, f:r => `${r.wtd}`}, {h:'Sold $', n:1, f:r => usd(r.sold)}, {h:'Which', f:r => esc(r.detail || '')},
+    {h:'Status', f:r => r.wtd >= r.goal_n ? '<span class="pm-pill pm-green">met</span>' : '<span class="pm-pill pm-amber">open</span>'}], rows);
+  const ws = w.week_sold || [];
+  return `<div class="chart" style="margin-bottom:12px;border-left:4px solid var(--teal)"><h3>Weekly category sales targets</h3><div class="cs">Week of ${esc(w.week_start)} · ${met} of ${rows.length} targets met · ${esc(w.source || '')} · as of ${esc(ct(w.as_of))} CT. Moved from Ranger\'s Workspace.</div>${t}` +
+    (ws.length ? `<details class="fold"><summary>All sold estimates this week (${(w.week_total || {}).n || ws.length} · ${usd((w.week_total || {}).amt || 0)})</summary>${table([{h:'Estimate', f:x => esc(x.name)}, {h:'Business unit', f:x => esc(x.bu)}, {h:'Amount', n:1, f:x => usd(x.amt)}, {h:'Sold', f:x => esc(x.when)}], ws)}</details>` : '') + '</div>';
+}
+const usd2 = v => (Number(v) < 0 ? '-' : '') + '$' + Math.abs(Number(v)).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+function cashFloorCard() {
+  const c = owItem('cash_floor');
+  if (!c || c.available == null) return '';
+  const under = Number(c.available) < Number(c.floor);
+  return `<div class="cash-floor ${under ? 'r' : 'g'}">${under ? '⚠' : '✅'} Cash floor: available ${usd2(c.available)} vs floor ${usd2(c.floor)} (${esc(c.account || '')})${under ? ' — below the floor by ' + usd2(Number(c.floor) - Number(c.available)) : ''}<div class="mini" style="font-weight:600">Ledger balance ${usd2(c.current)} · Finance connector pull ${esc(ct(c.pulled_at))} CT · bank synced ${esc(ct(c.bank_synced_at))} CT. Moved from Ranger\'s Workspace.</div></div>`;
+}
+const TF = {owner:'', due:'', state:''};
+function taskState(r) { return r.held ? 'blocked' : (r.needs_ok ? 'waiting' : 'running'); }
+function taskFilters() {
+  const open = (PR().open || []);
+  const owners = [...new Set(open.map(r => r.owner_bot || ''))].filter(Boolean).sort();
+  const today = new Date().toLocaleDateString('en-CA', {timeZone:TZ});
+  const wk = new Date(Date.now() + 7 * 864e5).toLocaleDateString('en-CA', {timeZone:TZ});
+  const list = open.filter(r => (!TF.owner || r.owner_bot === TF.owner) && (!TF.state || taskState(r) === TF.state) &&
+    (!TF.due || (TF.due === 'overdue' ? (r.due_on && r.due_on < today) : TF.due === 'week' ? (r.due_on && r.due_on <= wk) : TF.due === 'none' ? !r.due_on : true)))
+    .slice().sort((a, b) => String(a.due_on || '9999').localeCompare(String(b.due_on || '9999')));
+  const lab = {waiting:'Waiting on you', running:'Running', blocked:'Blocked / held'};
+  return `<details class="fold" id="taskfilter" ${TF.open ? 'open' : ''}><summary>All open tasks (${open.length}) · filter by owner, due date, waiting / running / blocked</summary>
+   <div class="tf-bar"><label>Owner <select data-tf="owner"><option value="">All</option>${owners.map(o => `<option ${TF.owner === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></label>
+   <label>Due <select data-tf="due"><option value="">Any</option><option value="overdue" ${TF.due === 'overdue' ? 'selected' : ''}>Overdue</option><option value="week" ${TF.due === 'week' ? 'selected' : ''}>Next 7 days</option><option value="none" ${TF.due === 'none' ? 'selected' : ''}>No due date</option></select></label>
+   <label>State <select data-tf="state"><option value="">Any</option>${Object.keys(lab).map(k => `<option value="${k}" ${TF.state === k ? 'selected' : ''}>${lab[k]}</option>`).join('')}</select></label></div>
+   <div class="mini">${list.length} shown. Same task list as before (ops.priorities); nothing duplicated.</div>
+   ${table([{h:'Task', f:r => esc(r.title)}, {h:'Owner', f:r => esc(r.owner_bot || '')}, {h:'Due', f:r => r.due_on ? esc(r.due_on) + (r.due_on < today ? ' · overdue' : '') : '–'}, {h:'State', f:r => esc(lab[taskState(r)])}], list)}
+  </details>`;
+}
+const PAGES = {praxis:pagePraxis, today:pageToday, ov:pageOvOps, est:pageEst, mk:pageMk, fin:pageFinV4, act:pageAct, pay:pagePay, fl:pageFl, war:pageWar, look:pageLook, owner:pageOwner};
+let CUR = 'praxis';
 const PAGE_ALIAS = {ar:'fin', un:'fin'};
 const cfLegend = () => `<div class="cflegend" title="Green 100% = ties exactly to the source of record (ST report or QBO closed month). Yellow 89-99% = straight from the source but not tied out yet, or a small known gap. Red under 89% = estimate, forecast, proxy, partial month or late feed."><b>Data confidence %:</b><span><i style="background:${C.green}"></i>100% ties exactly</span><span><i style="background:${C.amber}"></i>89–99% minor gaps</span><span><i style="background:${C.red}"></i>under 89% estimate / partial / late</span><em>Tap a % chip for the reason.</em></div>`;
 function banner() {
-  const bad = S.bots.filter(b => b.status !== 'OK' && b.status !== 'NOT LIVE');
   const el = document.getElementById('banner');
+  if (CUR === 'praxis') {  // Praxis page: Praxis freshness only, no finance / AR reconciliation text
+    const pd = window.PRAXIS_DATA;
+    el.innerHTML = pd ? `<div class="banner ok">🎯 Praxis KPIs as of ${esc(pd.as_of || '')} · refreshed ${esc(ct(pd.refreshed_at))} CT · Confidential</div>`
+      : `<div class="banner warn">Praxis data ${window.PRAXIS_ERROR ? 'could not be loaded' : 'loading'} · Confidential</div>`;
+    return;
+  }
+  if (!S) { el.innerHTML = ''; return; }
+  const bad = S.bots.filter(b => b.status !== 'OK' && b.status !== 'NOT LIVE');
   if (bad.length) el.innerHTML = `<div class="banner warn">⚠ Late data: ${bad.map(b => esc(b.bot) + ' (' + esc(b.detail || b.status) + ')').join('; ')}. Gray tiles are not current.</div>` + cfLegend();
   else el.innerHTML = `<div class="banner ok">✅ All live feeds current · TTM revenue ties to ServiceTitan ($${Number(S.recon.diff).toFixed(2)} diff) · AR ties to ST 385 ($${Number(S.ar_recon.diff).toFixed(2)} diff)</div>` + cfLegend();
 }
@@ -682,7 +730,7 @@ async function jfetch(url, opt) {
 }
 async function rpc(fn, args) {
   try { return await SB.rpc(fn, args); }
-  catch (e) { if (e.code === 'signedout' || e.code === '42501' || e.status === 401) { await SB.signOut(); S = null; showLogin('Please sign in.'); } throw e; }
+  catch (e) { if (e.code === 'signedout' || e.code === '42501' || e.status === 401) { await SB.signOut(); clearRendered(); showLogin('Please sign in.'); } throw e; }
 }
 const API = {
   async snapshot() {
@@ -710,19 +758,39 @@ function showLogin(msg) {
     document.body.classList.remove('signedout'); document.getElementById('login').innerHTML = ''; load();
   });
 }
+function clearRendered() {
+  S = null; window.PRAXIS_DATA = null; window.PRAXIS_ERROR = null; window.OWNER_DATA = null; window.OWNER_ERROR = null;
+  for (const k of Object.keys(PAGES)) { const el = document.getElementById('p-' + k); if (el) el.innerHTML = ''; }
+  for (const id of ['banner', 'upd', 'gen', 'login']) { const el = document.getElementById(id); if (el && id !== 'login') el.innerHTML = ''; }
+  document.querySelectorAll('main .err').forEach(e => e.remove());
+}
 async function load() {
-  try {
-    const [snap, px] = await Promise.all([API.snapshot(), CFG ? rpc('praxis_snapshot').catch(() => null) : Promise.resolve(null)]);
-    S = snap; window.PRAXIS_DATA = px; render();
-  } catch (e) {
+  // Praxis and owner data load independently, so a failed general snapshot does not stop the Praxis page.
+  const pxP = (CFG ? rpc('praxis_snapshot') : jfetch('api/praxis')).then(px => { window.PRAXIS_DATA = px; window.PRAXIS_ERROR = null; })
+    .catch(e => { window.PRAXIS_DATA = null; window.PRAXIS_ERROR = e.message || 'error'; });
+  const owP = (CFG ? rpc('owner_workspace') : jfetch('api/owner-workspace')).then(o => { window.OWNER_DATA = o; window.OWNER_ERROR = null; })
+    .catch(e => { window.OWNER_DATA = null; window.OWNER_ERROR = e.message || 'error'; });
+  let snapErr = null;
+  try { S = await API.snapshot(); } catch (e) { snapErr = e; }
+  await Promise.all([pxP, owP]);
+  if (document.body.classList.contains('signedout')) { clearRendered(); return; }
+  if (S) {
+    render();
+  } else {
+    for (const k of ['praxis', 'owner']) renderPage(k);
+    banner();
     const live = document.getElementById('live'); live.textContent = 'OFFLINE'; live.classList.add('stale');
-    if (!S && !document.body.classList.contains('signedout')) document.querySelector('main').innerHTML = `<div class="err">Could not load data (${esc(e.message)}). It will retry in 5 minutes.</div>`;
+    if (snapErr) console.error(snapErr);
+  }
+  if (!S && !window.PRAXIS_DATA && snapErr && !document.body.classList.contains('signedout')) {
+    const el = document.getElementById('p-praxis');
+    if (el && !window.PRAXIS_ERROR) el.innerHTML = `<div class="err">Could not load data (${esc(snapErr.message)}). It will retry in 5 minutes.</div>`;
   }
 }
 async function start() {
   if (CFG) {
     document.getElementById('acct').innerHTML = ' · <a href="#" id="pwchg">Change password</a> · <a href="#" id="sout">Sign out</a>';
-    document.getElementById('sout').onclick = async e => { e.preventDefault(); await SB.signOut(); S = null; showLogin('Signed out.'); };
+    document.getElementById('sout').onclick = async e => { e.preventDefault(); await SB.signOut(); clearRendered(); showLogin('Signed out.'); };
     document.getElementById('pwchg').onclick = async e => { e.preventDefault(); const p = prompt('New password (at least 10 characters):'); if (!p) return; if (p.length < 10) return alert('Too short.'); try { await SB.setPassword(p); alert('Password changed.'); } catch (err) { alert('Not changed: ' + err.message); } };
     if (!SB.sess()) return showLogin();
   } else {
@@ -733,7 +801,11 @@ async function start() {
 function go(p) {
   p = PAGE_ALIAS[p] || p;
   if (!PAGES[p]) p = 'praxis';
+  CUR = p;
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.p === p));
+  const more = document.getElementById('more');
+  if (more) { const sec = p !== 'praxis'; more.classList.toggle('on', sec); const mb = document.getElementById('more-btn'); const t = sec ? document.querySelector(`.more-menu .tab[data-p="${p}"]`) : null; mb.textContent = t ? 'More: ' + t.textContent + ' ▾' : 'More ▾'; more.open = false; }
+  if (S || window.PRAXIS_DATA) banner();
   document.querySelectorAll('.page').forEach(x => x.classList.toggle('on', x.id === 'p-' + p));
   history.replaceState(null, '', '#' + p); window.scrollTo(0, 0);
   const b = document.querySelector(`.tab[data-p="${p}"]`); if (b) b.scrollIntoView({inline:'center', block:'nearest'});
@@ -744,7 +816,16 @@ document.addEventListener('click', e => {
   box.hidden = open; box.dataset.for = b.dataset.cfr; box.textContent = open ? '' : b.textContent + ' confidence: ' + b.dataset.cfr;
 });
 document.getElementById('tabs').addEventListener('click', e => { const b = e.target.closest('button.tab'); if (b) go(b.dataset.p); });
+document.addEventListener('click', e => { const m = document.getElementById('more'); if (m && m.open && !m.contains(e.target)) m.open = false; });
+document.addEventListener('keydown', e => { const m = document.getElementById('more'); if (e.key === 'Escape' && m && m.open) { m.open = false; document.getElementById('more-btn').focus(); } });
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (h) go(h); });
 document.querySelector('main').addEventListener('click', e => { if (e.target.closest('button.cf')) return; const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); go(a.dataset.go); } });
 go(location.hash.slice(1) || 'praxis');
 start(); setInterval(() => { if (S) load(); }, 5 * 60e3);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S && Date.now() - new Date(S.generated_at) > 5 * 60e3) load(); });
+
+document.addEventListener('change', e => {
+  const sel = e.target.closest('[data-tf]'); if (!sel) return;
+  TF[sel.dataset.tf] = sel.value; TF.open = true;
+  renderPage('act');
+});
